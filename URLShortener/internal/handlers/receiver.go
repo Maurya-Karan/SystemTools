@@ -32,5 +32,16 @@ func Revert(s *storage.Sqlite) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		code := r.PathValue("code")
 
+		result, err := s.GetUrl(code)
+		if err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+
+			json.NewEncoder(w).Encode(err.Error())
+			return
+		}
+
+		http.Redirect(w, r, result, http.StatusFound)
+
 	}
 }

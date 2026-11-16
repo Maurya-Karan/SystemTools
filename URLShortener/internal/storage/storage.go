@@ -53,7 +53,7 @@ func (s *Sqlite) AddUrl(org_url string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
+	defer stmt.Close()
 	res, err := stmt.Exec(org_url)
 	if err != nil {
 		return "", err
@@ -67,4 +67,24 @@ func (s *Sqlite) AddUrl(org_url string) (string, error) {
 	e, err := h.EncodeHex(fmt.Sprint(id))
 
 	return e, nil
+}
+
+func (s *Sqlite) GetUrl(code string) (string, error) {
+	hid := hashids.NewData()
+	hid.Salt = "bitlysucks"
+	hid.MinLength = 6
+	h, err := hashids.NewWithData(hid)
+	if err != nil {
+		return "", err
+	}
+	dc := h.DecodeInt64(code)
+	stmt, err := s.Db.Prepare(`SELECT org_url FROM urls WHERE id = ?`)
+	if err != nil {
+		return "", err
+	}
+	defer stmt.Close()
+	res := stmt.QueryRow(dc)
+	var urlsring string
+	res.Scan(&urlsring)
+	return urlsring, nil
 }
