@@ -1,25 +1,55 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
+
+	//	"fmt"
+
+	//	"log"
 	"net/http"
+	"strings"
 	"urlshortner/internal/storage"
+
+	"github.com/redis/go-redis/v9"
 )
 
-func Shorten(db *storage.Sqlite) http.HandlerFunc {
+type orgurl struct {
+	Url string `json:"url"`
+}
+
+func Shorten(db *storage.Sqlite, rdb *redis.Client, hs *storage.Hashing) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		url := r.PathValue("url")
-
-		res, err := db.AddUrl(url)
+		var req orgurl
+		var trimUrl string
+		err := json.NewDecoder(r.Body).Decode(&req)
 		if err != nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusInternalServerError)
-
-			json.NewEncoder(w).Encode(err.Error())
+			//			log.Println("Inavlid JSON Body: ", err.Error())
+			http.Error(w, "Invalid JSON Body", http.StatusBadRequest)
 			return
 		}
 
-		short_url := "localhost:5053/" + res
+		req.Url = strings.TrimSpace(req.Url)
+		if req.Url == "" {
+			http.Error(w, "Empty url provided", http.StatusBadRequest)
+		}
+
+		if strings.HasPrefix(req.Url, "http://") {
+			//			log.Println("returning becoz of unsafe website.")
+			http.Error(w, "Only https URLs are allowed", http.StatusBadRequest)
+			return
+		} else {
+			trimUrl, _ = strings.CutPrefix(req.Url, "https://")
+		}
+
+		res, err := db.AddUrl(trimUrl, hs, rdb, r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		short_url := "localhost:5053/r/" + res
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -28,20 +58,25 @@ func Shorten(db *storage.Sqlite) http.HandlerFunc {
 	}
 }
 
-func Revert(s *storage.Sqlite) http.HandlerFunc {
+func Revert(s *storage.Sqlite, rdb *redis.Client, hs *storage.Hashing) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		code := r.PathValue("code")
+		code := r.PathValue("id")
 
-		result, err := s.GetUrl(code)
+		res, err := s.GetUrl(code, hs, rdb, r.Context())
 		if err != nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusInternalServerError)
-
-			json.NewEncoder(w).Encode(err.Error())
+			if errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, err.Error(), http.StatusNotFound)
+			}
+			http.Error(w, "Error getting the url", http.StatusInternalServerError)
 			return
 		}
 
-		http.Redirect(w, r, result, http.StatusFound)
+		//		fmt.Print(res)
+		if !strings.HasPrefix(res, "http://") && !strings.HasPrefix(res, "https://") {
+			res = "https://" + res
+		}
+		//w.WriteHeader(http.StatusPermanentRedirect)
+		http.Redirect(w, r, res, http.StatusFound)
 
 	}
 }

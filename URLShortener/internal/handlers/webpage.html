@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>URL Shortener</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            min-height: 100vh;
+            margin: 0;
+            background: #111518;
+            color: #e8edf0;
+            font-family: system-ui, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 480px;
+            background: #1c2429;
+            border: 1px solid #303b42;
+            border-radius: 18px;
+            padding: 38px;
+            box-shadow: 0 20px 60px #0005;
+        }
+
+        h2 {
+            margin: 0 0 8px;
+            font-size: 27px;
+            text-align: center;
+            letter-spacing: -0.8px;
+        }
+
+        .subtitle {
+            color: #91a0a9;
+            text-align: center;
+            font-size: 14px;
+            margin-bottom: 30px;
+        }
+
+        form {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        input {
+            width: 100%;
+            padding: 15px;
+            background: #11181c;
+            color: white;
+            border: 1px solid #3a464d;
+            border-radius: 10px;
+            outline: none;
+            font-size: 15px;
+            transition: border 0.2s;
+        }
+
+        input:focus {
+            border-color: #64b5f6;
+        }
+
+        button {
+            padding: 14px;
+            background: #64b5f6;
+            color: #10202c;
+            border: none;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 650;
+            cursor: pointer;
+            transition: background 0.2s, transform 0.2s;
+        }
+
+        button:hover {
+            background: #90caf9;
+            transform: translateY(-1px);
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+            transform: none;
+        }
+
+        #resultBox {
+            display: none;
+            margin-top: 25px;
+            padding: 16px;
+            background: #11181c;
+            border: 1px solid #303b42;
+            border-radius: 10px;
+        }
+
+        #resultBox p {
+            color: #91a0a9;
+            font-size: 12px;
+            margin: 0 0 10px;
+        }
+
+        .result-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        #result {
+            color: #64b5f6;
+            font-size: 14px;
+            overflow-wrap: anywhere;
+            text-decoration: none;
+        }
+
+        #result:hover {
+            text-decoration: underline;
+        }
+
+        #copyBtn {
+            padding: 7px 12px;
+            font-size: 13px;
+            background: #263238;
+            color: #e8edf0;
+            border: 1px solid #3a464d;
+            border-radius: 8px;
+            flex-shrink: 0;
+        }
+
+        #copyBtn:hover {
+            background: #37474f;
+            transform: none;
+        }
+
+        #message {
+            display: none;
+            margin-top: 15px;
+            font-size: 13px;
+            color: #ff8a80;
+            text-align: center;
+        }
+
+        @media (max-width: 480px) {
+            .container {
+                padding: 28px 22px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <main class="container">
+        <h2>URL Shortener</h2>
+        <p class="subtitle">Shorten long URLs into simple links.</p>
+
+        <form id="shortenForm">
+            <input
+                type="url"
+                id="url"
+                placeholder="https://example.com/very-long-url"
+                required
+            >
+
+            <button type="submit" id="submitBtn">
+                Shorten URL
+            </button>
+        </form>
+
+        <div id="resultBox">
+            <p>Your shortened URL</p>
+            <div class="result-row">
+                <a id="result" target="_blank" rel="noopener noreferrer"></a>
+                <button type="button" id="copyBtn">Copy</button>
+            </div>
+        </div>
+
+        <div id="message"></div>
+    </main>
+
+    <script>
+        const form = document.getElementById("shortenForm");
+        const result = document.getElementById("result");
+        const resultBox = document.getElementById("resultBox");
+        const message = document.getElementById("message");
+        const submitBtn = document.getElementById("submitBtn");
+        const copyBtn = document.getElementById("copyBtn");
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+
+            const orgurl = document.getElementById("url").value.trim();
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Shortening...";
+            resultBox.style.display = "none";
+            message.style.display = "none";
+
+            try {
+                const response = await fetch("/shorten", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ url: orgurl })
+                });
+
+                const rawText = await response.text();
+
+                if (!response.ok) {
+                    throw new Error(rawText.trim() || "Something went wrong.");
+                }
+
+                // Safely unwrap JSON-encoded string from Go's json.NewEncoder
+                let shortURL = rawText.trim();
+                try {
+                    shortURL = JSON.parse(shortURL);
+                } catch {
+                    // Fallback if server sends plain text
+                }
+
+                // Ensure valid protocol so target="_blank" opens properly
+                const fullURL = /^https?:\/\//i.test(shortURL)
+                    ? shortURL
+                    : `${window.location.protocol}//${shortURL}`;
+
+                result.href = fullURL;
+                result.textContent = shortURL;
+                copyBtn.textContent = "Copy";
+                resultBox.style.display = "block";
+
+            } catch (error) {
+                message.textContent = error.message;
+                message.style.display = "block";
+
+            } finally {
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Shorten URL";
+            }
+        });
+
+        copyBtn.addEventListener("click", async () => {
+            try {
+                await navigator.clipboard.writeText(result.href);
+                copyBtn.textContent = "Copied!";
+                setTimeout(() => (copyBtn.textContent = "Copy"), 1500);
+            } catch {
+                copyBtn.textContent = "Failed";
+            }
+        });
+    </script>
+
+</body>
+</html>
